@@ -170,7 +170,8 @@ function render() {
   $('#monthTitle').innerHTML = yearMode ? `<small>статистика</small>${y} год` : `<small>${y}${isCur ? '' : ' · другой месяц'}</small>${MONTHS[m - 1]}`;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
   $('.fab').classList.toggle('hidden', !(ui.tab === 'overview' || ui.tab === 'entries'));
-  $('#view').innerHTML = { overview: viewOverview, entries: viewEntries, plan: viewPlan, goals: viewGoals, review: viewReview }[ui.tab]();
+  const v = $('#view'); if (v.dataset.tab !== ui.tab) { v.dataset.tab = ui.tab; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
+  v.innerHTML = { overview: viewOverview, entries: viewEntries, plan: viewPlan, goals: viewGoals, review: viewReview }[ui.tab]();
   updSync();
 }
 let pendingRender = false;
@@ -439,10 +440,10 @@ function installHint() {
 /* ---------- шторки ---------- */
 function openSheet(html) {
   const sh = $('#sheet'); sh.innerHTML = html;
-  $('#backdrop').classList.add('open'); sh.classList.add('open'); sh.scrollTop = 0;
+  $('#backdrop').classList.add('open'); sh.classList.add('open'); sh.scrollTop = 0; document.body.classList.add('sheet-open');
   sh.querySelectorAll('[data-amount]').forEach(bindAmountFormat);
 }
-function closeSheet() { $('#backdrop').classList.remove('open'); $('#sheet').classList.remove('open'); document.activeElement?.blur?.(); }
+function closeSheet() { $('#backdrop').classList.remove('open'); $('#sheet').classList.remove('open'); document.body.classList.remove('sheet-open'); document.activeElement?.blur?.(); }
 function sheetHead(title) { return `<div class="sheet-h"><h3>${title}</h3><button class="icon-btn" data-action="close" aria-label="Закрыть">✕</button></div>`; }
 function catPicker(sel) {
   return `<div class="catpick">${CATS.map(c => `<button data-action="pick-cat" data-cat="${c.id}" class="${c.id === sel ? 'on' : ''}" style="--c:var(--c-${c.id})"><b><span class="dot"></span>${c.name}</b><small>${c.hint}</small></button>`).join('')}</div><input type="hidden" id="fCat" value="${sel}">`;
@@ -825,8 +826,8 @@ async function lockDigit(k) {
   } finally { lockBusy = false; }
 }
 $('#keypad').addEventListener('click', ev => { const b = ev.target.closest('[data-k]'); if (b) lockDigit(b.dataset.k); });
-$('#lockForgot').addEventListener('click', () => {
-  if (confirm(session ? 'Сбросить код? Данные на этом телефоне будут стёрты. Потом войдите в синхронизацию — всё загрузится из облака.' : 'Сбросить код? Все данные на этом телефоне будут удалены без возможности восстановления (если нет резервной копии).')) {
+$('#lockForgot').addEventListener('click', async () => {
+  if (await ask(session ? 'Сбросить код? Данные на этом телефоне будут стёрты. Потом войдите в синхронизацию — всё загрузится из облака.' : 'Сбросить код? Все данные на этом телефоне будут удалены без возможности восстановления (если нет резервной копии).')) {
     ['kakeibo.pin', KEY, 'kakeibo.sync', 'kakeibo.session'].forEach(k => LS.del(k)); location.reload();
   }
 });
@@ -864,7 +865,7 @@ $('#importFile').addEventListener('change', async ev => {
   try {
     const data = normalize(JSON.parse(await f.text()));
     if (!data.entries.length && !Object.keys(data.months).length) { toast('В файле нет данных Kakeibo'); return; }
-    if (!confirm(`Заменить текущие данные копией? В ней ${data.entries.length} записей.`)) return;
+    if (!await ask(`Заменить текущие данные копией? В ней ${data.entries.length} записей.`)) return;
     const t = now();
     allKeys().forEach(k => { if (!hasKey(data, k)) data.tomb[k] = t; });
     [data.settings, ...Object.values(data.months), ...data.entries, ...data.templates, ...data.recurring, ...data.goals].forEach(x => { x.u = t; });
@@ -885,8 +886,8 @@ function toast(msg, btnLabel, fn, ms = 2000) {
 }
 
 /* ---------- события ---------- */
-document.addEventListener('click', ev => {
-  if (ev.target.closest('#lock') || ev.target.closest('#toast')) return;
+document.addEventListener('click', async ev => {
+  if (ev.target.closest('#lock') || ev.target.closest('#toast') || ev.target.closest('#dlg')) return;
   const tabBtn = ev.target.closest('[data-tab]');
   const el = ev.target.closest('[data-action]');
   if (!el && tabBtn) { ui.tab = tabBtn.dataset.tab; render(); window.scrollTo(0, 0); return; }
@@ -915,7 +916,7 @@ document.addEventListener('click', ev => {
     case 'save-entry': saveEntry(); break;
     case 'delete-entry': {
       const id = $('#fId').value;
-      if (confirm('Удалить эту трату?')) { removeItem('entry', id); save(); closeSheet(); render(); toast('Удалено'); }
+      if (await ask('Удалить эту трату?')) { removeItem('entry', id); save(); closeSheet(); render(); toast('Удалено'); }
       break;
     }
     case 'quick': quickAdd(el.dataset.id); break;
@@ -947,7 +948,7 @@ document.addEventListener('click', ev => {
     case 'goal-pct': { const m = M(); m.goal = Math.round(calc(ui.month).income * Number(el.dataset.p) / 100); touch('month', m, ui.month); save(); render(); break; }
     case 'copy-plan': {
       const prev = getM(shiftMonth(ui.month, -1)); const m = M();
-      if ((m.income.length || m.fixed.length || m.goal) && !confirm('Заменить план этого месяца планом прошлого?')) break;
+      if ((m.income.length || m.fixed.length || m.goal) && !await ask('Заменить план этого месяца планом прошлого?')) break;
       m.income = (prev.income || []).map(x => ({ ...x, id: uid() })); m.fixed = (prev.fixed || []).map(x => ({ ...x, id: uid() })); m.goal = prev.goal || 0;
       touch('month', m, ui.month); save(); render(); toast('План скопирован'); break;
     }
@@ -966,7 +967,7 @@ document.addEventListener('click', ev => {
       touch('recurring', r); const n = applyRecurring(); save(); closeSheet(); render();
       toast(n ? 'Сохранено и записано за этот месяц' : `Сохранено · списание ${day} числа`); break;
     }
-    case 'rec-del': if (confirm('Удалить регулярную трату? Уже записанные траты останутся.')) { removeItem('recurring', $('#rId').value); save(); closeSheet(); render(); } break;
+    case 'rec-del': if (await ask('Удалить регулярную трату? Уже записанные траты останутся.')) { removeItem('recurring', $('#rId').value); save(); closeSheet(); render(); } break;
     case 'goal-add': goalSheet(); break;
     case 'goal-edit': goalSheet(el.dataset.id); break;
     case 'goal-save': {
@@ -977,7 +978,7 @@ document.addEventListener('click', ev => {
       else { g = { id: uid(), name, target, deadline, deposits: [] }; const st = parseAmount($('#gStart').value); if (st > 0) g.deposits.push({ id: uid(), date: todayStr(), amount: st, init: true }); S.goals.push(g); }
       touch('goal', g); save(); closeSheet(); render(); break;
     }
-    case 'goal-del': if (confirm('Удалить копилку вместе с историей пополнений?')) { removeItem('goal', $('#gId').value); save(); closeSheet(); render(); } break;
+    case 'goal-del': if (await ask('Удалить копилку вместе с историей пополнений?')) { removeItem('goal', $('#gId').value); save(); closeSheet(); render(); } break;
     case 'deposit': depositSheet(el.dataset.id, Number(el.dataset.sign)); break;
     case 'dep-save': {
       const g = S.goals.find(x => x.id === $('#dGoal').value); const v = parseAmount($('#dAmount').value) * Number($('#dSign').value);
@@ -987,7 +988,7 @@ document.addEventListener('click', ev => {
     }
     case 'dep-del': {
       const g = S.goals.find(x => x.id === el.dataset.goal);
-      if (g && confirm('Удалить эту операцию?')) { g.deposits = g.deposits.filter(d => d.id !== el.dataset.id); touch('goal', g); save(); render(); goalSheet(g.id); }
+      if (g && await ask('Удалить эту операцию?')) { g.deposits = g.deposits.filter(d => d.id !== el.dataset.id); touch('goal', g); save(); render(); goalSheet(g.id); }
       break;
     }
     case 'install': if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt.userChoice.finally(() => { deferredPrompt = null; render(); }); } break;
@@ -1002,10 +1003,10 @@ document.addEventListener('click', ev => {
     case 'sync-signup': doAuth('signup'); break;
     case 'sync-now': syncNow(); break;
     case 'sync-logout':
-      if (confirm('Выйти из синхронизации? Данные останутся на этом телефоне.')) { session = null; LS.del('kakeibo.session'); meta.cursor = null; meta.dirty = {}; saveMeta(); syncState = 'idle'; settingsSheet(); updSync(); }
+      if (await ask('Выйти из синхронизации? Данные останутся на этом телефоне.')) { session = null; LS.del('kakeibo.session'); meta.cursor = null; meta.dirty = {}; saveMeta(); syncState = 'idle'; settingsSheet(); updSync(); }
       break;
     case 'wipe':
-      if (confirm(session ? 'Удалить ВСЕ записи и планы — на всех устройствах этого аккаунта? Это нельзя отменить.' : 'Удалить ВСЕ записи и планы? Это нельзя отменить. Советуем сначала сохранить копию.')) {
+      if (await ask(session ? 'Удалить ВСЕ записи и планы — на всех устройствах этого аккаунта? Это нельзя отменить.' : 'Удалить ВСЕ записи и планы? Это нельзя отменить. Советуем сначала сохранить копию.')) {
         allKeys().filter(k => k !== 'settings:main' && !S.tomb[k]).forEach(k => { const p = k.indexOf(':'); removeItem(k.slice(0, p), k.slice(p + 1)); });
         save(); closeSheet(); render(); toast('Данные удалены');
       }
@@ -1035,6 +1036,60 @@ document.addEventListener('focusin', ev => { const t = ev.target; if (t.id === '
 window.addEventListener('pagehide', save);
 window.addEventListener('online', () => syncNow());
 setInterval(() => { if (document.visibilityState === 'visible') syncNow(); }, 60000);
+
+
+/* ---------- диалог вместо системного confirm ---------- */
+function ask(msg) {
+  return new Promise(res => {
+    const d = $('#dlg'), ok = $('#dlgOk'), cancel = $('#dlgCancel');
+    const danger = /удал|сброс|стёр|выйти/i.test(msg);
+    $('#dlgMsg').textContent = msg;
+    ok.textContent = /^удалить/i.test(msg) ? 'Удалить' : /^выйти/i.test(msg) ? 'Выйти' : /^сбросить/i.test(msg) ? 'Сбросить' : /^заменить/i.test(msg) ? 'Заменить' : 'Да';
+    ok.classList.toggle('danger', danger);
+    d.hidden = false; requestAnimationFrame(() => d.classList.add('open'));
+    const done = v => { d.classList.remove('open'); setTimeout(() => { d.hidden = true; }, 200); ok.onclick = cancel.onclick = null; res(v); };
+    ok.onclick = () => done(true); cancel.onclick = () => done(false);
+  });
+}
+
+/* ---------- ощущение нативного приложения ---------- */
+// запрет масштабирования (pinch и двойной тап)
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
+// клавиатура: поднимаем шторку над клавиатурой
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const onVV = () => {
+    const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    document.documentElement.style.setProperty('--kb', kb + 'px');
+    document.documentElement.style.setProperty('--vvh', vv.height + 'px');
+    document.body.classList.toggle('kb-open', kb > 80);
+  };
+  vv.addEventListener('resize', onVV); vv.addEventListener('scroll', onVV); onVV();
+}
+// смахнуть шторку вниз, чтобы закрыть
+(() => {
+  const sh = $('#sheet'); let y0 = null, dy = 0, t0 = 0;
+  sh.addEventListener('touchstart', e => {
+    const top = sh.getBoundingClientRect().top;
+    if (e.touches.length !== 1 || (e.touches[0].clientY - top > 64 && sh.scrollTop > 0)) { y0 = null; return; }
+    if (e.touches[0].clientY - top > 64 && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { y0 = null; return; }
+    y0 = e.touches[0].clientY; dy = 0; t0 = now();
+  }, { passive: true });
+  sh.addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy > 0 && sh.scrollTop <= 0) { e.preventDefault(); sh.style.transition = 'none'; sh.style.transform = `translateY(${dy}px)`; $('#backdrop').style.opacity = String(Math.max(0, 1 - dy / 400)); }
+  }, { passive: false });
+  sh.addEventListener('touchend', () => {
+    if (y0 == null) return;
+    const fast = dy > 40 && now() - t0 < 250;
+    sh.style.transition = ''; $('#backdrop').style.opacity = '';
+    if (dy > 110 || fast) { sh.style.transform = ''; closeSheet(); } else sh.style.transform = '';
+    y0 = null; dy = 0;
+  });
+})();
 
 /* ---------- старт ---------- */
 if (LS.get('kakeibo.pin', null)) showLock('unlock');
