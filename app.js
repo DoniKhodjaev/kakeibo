@@ -23,7 +23,8 @@ const QUESTIONS = [
   ['waste', 'Какие траты были лишними?'],
   ['improve', 'Что сделаю иначе в следующем месяце?'],
 ];
-const KINDS = { entry: 'entries', template: 'templates', recurring: 'recurring', goal: 'goals' };
+const KINDS = { entry: 'entries', template: 'templates', recurring: 'recurring', goal: 'goals', bill: 'bills' };
+const WD_SHORT = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 
 /* ---------- утилиты ---------- */
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -68,12 +69,12 @@ function normalize(d) {
   const settings = Object.assign({ currency: typeof d.currency === 'string' ? d.currency : 'сум', u: 1 }, d.settings || {});
   settings.limits = Object.assign({ need: 0, want: 0, culture: 0, extra: 0 }, settings.limits || {});
   const months = d.months && typeof d.months === 'object' ? d.months : {};
-  for (const k of Object.keys(months)) { const m = months[k]; m.income ||= []; m.fixed ||= []; m.reflection ||= {}; m.u ||= 1; }
+  for (const k of Object.keys(months)) { const m = months[k]; m.income ||= []; m.fixed ||= []; m.reflection ||= {}; m.paid ||= {}; m.u ||= 1; }
   const entries = arr(d.entries).filter(e => e.date && CAT[e.cat] && isFinite(e.amount));
   entries.forEach(e => { e.u ||= e.ts || 1; });
   const fix = a => { a.forEach(x => { x.u ||= 1; }); return a; };
   const goals = fix(arr(d.goals)); goals.forEach(g => { g.deposits = Array.isArray(g.deposits) ? g.deposits : []; });
-  return { v: 2, settings, months, entries, templates: fix(arr(d.templates)), recurring: fix(arr(d.recurring)), goals, tomb: d.tomb && typeof d.tomb === 'object' ? d.tomb : {} };
+  return { v: 2, settings, months, entries, templates: fix(arr(d.templates)), recurring: fix(arr(d.recurring)), goals, bills: fix(arr(d.bills)).map(b => { b.amounts = Array.isArray(b.amounts) ? b.amounts : []; return b; }), tomb: d.tomb && typeof d.tomb === 'object' ? d.tomb : {} };
 }
 let S = normalize(LS.get(KEY, {}));
 const meta = Object.assign({ dirty: {}, cursor: null, last: null }, LS.get('kakeibo.sync', {}));
@@ -101,10 +102,33 @@ function allKeys() {
   return out.concat(Object.keys(S.tomb));
 }
 
-function getM(key) { return S.months[key] || { income: [], fixed: [], goal: 0, reflection: {} }; }
+function getM(key) { const m = S.months[key] || { income: [], fixed: [], goal: 0, reflection: {}, paid: {} }; m.paid ||= {}; return m; }
+/* ежемесячные платежи */
+function billAmount(b, key) { let a = 0; for (const x of b.amounts.slice().sort((p, q) => p.from.localeCompare(q.from))) if (x.from <= key) a = x.amount; return a; }
+function billsFor(key) {
+  return S.bills.filter(b => b.from <= key && (!b.to || b.to >= key))
+    .map(b => ({ id: b.id, name: b.name, amount: billAmount(b, key), day: Math.min(b.day || 1, daysIn(key)), bill: true }))
+    .filter(b => b.amount > 0);
+}
+function paymentsFor(key) {
+  const m = getM(key);
+  const one = (m.fixed || []).map(x => ({ id: x.id, name: x.name, amount: x.amount, day: x.day ? Math.min(x.day, daysIn(key)) : null, bill: false }));
+  return billsFor(key).concat(one).map(p => ({ ...p, paid: m.paid[p.id] || null })).sort((a, b) => (a.day || 99) - (b.day || 99));
+}
+function payStatus(p, key) {
+  if (p.paid) return { cls: 'paid', t: '✓ оплачено' };
+  if (!p.day) return { cls: '', t: '' };
+  const t = todayStr(), cur = monthKeyOf(t), diff = monthDiff(cur, key);
+  if (diff < 0) return { cls: 'over', t: 'не отмечен' };
+  if (diff > 0) return { cls: '', t: `${p.day} ${MONTHS_GEN[Number(key.slice(5)) - 1]}` };
+  const d = p.day - Number(t.slice(8));
+  if (d < 0) return { cls: 'over', t: 'просрочен' };
+  if (d === 0) return { cls: 'soon', t: 'сегодня' };
+  return { cls: d <= 3 ? 'soon' : '', t: d === 1 ? 'завтра' : `через ${d} ${plural(d, 'день', 'дня', 'дней')}` };
+}
 function mutM(key) {
   if (!S.months[key]) S.months[key] = { income: [], fixed: [], goal: 0, reflection: {}, u: 0 };
-  const m = S.months[key]; m.income ||= []; m.fixed ||= []; m.reflection ||= {}; return m;
+  const m = S.months[key]; m.income ||= []; m.fixed ||= []; m.reflection ||= {}; m.paid ||= {}; return m;
 }
 
 /* ---------- регулярные траты ---------- */
@@ -130,7 +154,7 @@ function applyRecurring() {
 /* ---------- расчёты ---------- */
 function calc(key) {
   const m = getM(key);
-  const income = sum(m.income), fixed = sum(m.fixed), goal = +m.goal || 0;
+  const income = sum(m.income), fixed = sum(m.fixed) + sum(billsFor(key)), goal = +m.goal || 0;
   const budget = income - fixed - goal;
   const entries = S.entries.filter(e => e.date.startsWith(key));
   const by = { need: 0, want: 0, culture: 0, extra: 0 };
@@ -170,7 +194,7 @@ function render() {
   $('#monthTitle').innerHTML = yearMode ? `<small>статистика</small>${y} год` : `<small>${y}${isCur ? '' : ' · другой месяц'}</small>${MONTHS[m - 1]}`;
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === ui.tab));
   $('.fab').classList.toggle('hidden', !(ui.tab === 'overview' || ui.tab === 'entries'));
-  const v = $('#view'); if (v.dataset.tab !== ui.tab) { v.dataset.tab = ui.tab; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
+  const v = $('#view'); if (v.dataset.view !== ui.tab) { v.dataset.view = ui.tab; v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
   v.innerHTML = { overview: viewOverview, entries: viewEntries, plan: viewPlan, goals: viewGoals, review: viewReview }[ui.tab]();
   updSync();
 }
@@ -211,6 +235,11 @@ function viewOverview() {
     ${c.hasPlan && c.daysLeft ? `<div class="perday"><span class="sub">Можно тратить в день · ${c.daysLeft} ${plural(c.daysLeft, 'день', 'дня', 'дней')}</span><b class="num">${fmt(Math.max(0, c.remaining) / c.daysLeft)}</b></div>` : ''}
     ${c.goal > 0 ? `<div class="perday"><span class="sub">Цель накоплений</span><span class="num">${fmt(c.goal)}</span></div>` : ''}
   </div>`;
+  if (ui.month === monthKeyOf(todayStr())) {
+    const td = Number(todayStr().slice(8));
+    const up = paymentsFor(ui.month).filter(p => !p.paid && p.day && p.day <= td + 7);
+    if (up.length) html += `<div class="card"><h2>Ближайшие платежи</h2>${up.map(p => { const st = payStatus(p, ui.month); return `<div class="plan-row pay"><button class="paybox" data-action="bill-paid" data-id="${esc(p.id)}" aria-label="Отметить оплату"></button><button class="nm" data-action="go-cal">${esc(p.name)}<small><span class="st ${st.cls}">${st.t}</span> · ${p.day} числа</small></button><span class="num">${fmt(p.amount)}</span></div>`; }).join('')}</div>`;
+  }
   if (S.templates.length) html += `<div class="section-l">Быстрые траты — один тап</div>${quickChips(false)}`;
   html += `<div class="grid2">${CATS.map(cat => {
     const L = +S.settings.limits[cat.id] || 0; const v = c.by[cat.id]; const p = L ? v / L * 100 : 0;
@@ -259,7 +288,15 @@ function viewEntries() {
   return html;
 }
 
+function payRows(key) {
+  return paymentsFor(key).map(p => { const st = payStatus(p, key); return `<div class="plan-row pay">
+    <button class="paybox ${p.paid ? 'on' : ''}" data-action="bill-paid" data-id="${esc(p.id)}" aria-label="Отметить оплату">${p.paid ? '✓' : ''}</button>
+    <button class="nm" data-action="plan-edit" data-kind="${p.bill ? 'bill' : 'fixed'}" data-id="${esc(p.id)}">${esc(p.name)}<small>${p.day ? `${p.day} числа` : 'без даты'}${p.bill ? ' · каждый месяц' : ''}${st.t ? ` · <span class="st ${st.cls}">${st.t}</span>` : ''}</small></button>
+    <span class="num">${fmt(p.amount)}</span></div>`; }).join('');
+}
+function planToggle() { return `<div class="toggle"><button class="${ui.planMode !== 'cal' ? 'on' : ''}" data-action="plan-mode" data-m="budget">Бюджет</button><button class="${ui.planMode === 'cal' ? 'on' : ''}" data-action="plan-mode" data-m="cal">Календарь платежей</button></div>`; }
 function viewPlan() {
+  if (ui.planMode === 'cal') return planToggle() + viewCalendar();
   const m = getM(ui.month); const c = calc(ui.month);
   const prevKey = shiftMonth(ui.month, -1); const prev = S.months[prevKey];
   const canCopy = prev && (prev.income?.length || prev.fixed?.length || prev.goal);
@@ -267,13 +304,13 @@ function viewPlan() {
     : `<p class="hint" style="margin:4px 0 8px">${kind === 'income' ? 'Зарплата, бонусы, подработка…' : 'Ипотека, аренда, кредиты, связь…'}</p>`;
   const L = S.settings.limits;
   const limSum = CATS.reduce((a, x) => a + (+L[x.id] || 0), 0);
-  return `
+  return planToggle() + `
   <div class="card"><h2>1. Сколько денег приходит?</h2>
     ${rows(m.income || [], 'income')}
     <div class="sumline"><button class="link" data-action="plan-add" data-kind="income">+ Добавить доход</button><span class="num">${fmt(c.income)}</span></div>
   </div>
   <div class="card"><h2>2. Обязательные платежи</h2>
-    ${rows(m.fixed || [], 'fixed')}
+    ${payRows(ui.month) || '<p class="hint" style="margin:4px 0 8px">Ипотека, аренда, кредиты, связь… Укажите число — платёж появится в календаре и будет повторяться каждый месяц.</p>'}
     <div class="sumline"><button class="link" data-action="plan-add" data-kind="fixed">+ Добавить платёж</button><span class="num">${fmt(c.fixed)}</span></div>
   </div>
   <div class="card"><h2>3. Сколько хочу отложить?</h2>
@@ -300,6 +337,41 @@ function viewPlan() {
     ${S.recurring.map(r => `<div class="plan-row"><span class="dot" style="--c:var(--c-${r.cat})"></span><button class="nm" data-action="rec-edit" data-id="${esc(r.id)}">${esc(r.name)} <span class="rec-day">· ${r.day} числа</span></button><span class="num">${fmt(r.amount)}</span></div>`).join('')}
     <div class="sumline"><button class="link" data-action="rec-add">+ Добавить регулярную трату</button><span class="num">${S.recurring.length ? fmt(sum(S.recurring)) : ''}</span></div>
   </div>`;
+}
+
+function viewCalendar() {
+  const key = ui.month; const [y, mo] = key.split('-').map(Number); const dim = daysIn(key);
+  const t = todayStr(); const today = monthKeyOf(t) === key ? Number(t.slice(8)) : (monthDiff(monthKeyOf(t), key) < 0 ? 99 : 0);
+  const pays = paymentsFor(key);
+  const recs = S.recurring.filter(r => r.from && r.from <= key).map(r => ({ name: r.name, day: Math.min(r.day || 1, dim) }));
+  const spent = {}; S.entries.forEach(e => { if (e.date.startsWith(key)) { const d = Number(e.date.slice(8)); spent[d] = (spent[d] || 0) + e.amount; } });
+  const lead = (new Date(y, mo - 1, 1).getDay() + 6) % 7;
+  let cells = WD_SHORT.map(w => `<div class="cal-h">${w}</div>`).join('');
+  for (let i = 0; i < lead; i++) cells += '<div></div>';
+  for (let d = 1; d <= dim; d++) {
+    const dp = pays.filter(p => p.day === d), dr = recs.filter(r => r.day === d);
+    const dots = dp.map(p => `<i class="${p.paid ? 'paid' : d < today ? 'over' : ''}"></i>`).join('') + dr.map(() => '<i class="rec"></i>').join('');
+    cells += `<button class="cal-d ${d === today ? 'today' : ''} ${d < today ? 'past' : ''}" data-action="cal-day" data-day="${d}"><b>${d}</b><span class="cal-dots">${dots}</span>${spent[d] ? `<small>${short(spent[d]).replace(' тыс', 'к').replace(' млн', 'м')}</small>` : ''}</button>`;
+  }
+  const total = sum(pays), paid = sum(pays.filter(p => p.paid));
+  return `<div class="card"><div class="cal">${cells}</div>
+    <div class="cal-legend"><span><i></i>платёж</span><span><i class="paid"></i>оплачен</span><span><i class="over"></i>просрочен</span><span><i class="rec"></i>регулярная трата</span></div></div>
+    <div class="card"><h2>Платежи за ${MONTHS[mo - 1].toLowerCase()}</h2>
+    ${pays.length ? payRows(key) : '<p class="hint">Пока нет. Нажмите на день в календаре, чтобы добавить ежемесячный платёж на это число.</p>'}
+    <div class="sumline"><button class="link" data-action="plan-add" data-kind="fixed">+ Добавить платёж</button><span class="num">${pays.length ? `${fmt(paid)} из ${fmt(total)}` : ''}</span></div></div>`;
+}
+function daySheet(d) {
+  const key = ui.month; const date = `${key}-${pad(d)}`;
+  const pays = paymentsFor(key).filter(p => p.day === d);
+  const recs = S.recurring.filter(r => r.from && r.from <= key && Math.min(r.day || 1, daysIn(key)) === d);
+  const ents = S.entries.filter(e => e.date === date);
+  openSheet(`${sheetHead(dateLabel(date))}
+    ${pays.length ? `<div class="section-l">Платежи</div><div class="card" style="padding:4px 14px">${pays.map(p => { const st = payStatus(p, key); return `<div class="plan-row pay"><button class="paybox ${p.paid ? 'on' : ''}" data-action="bill-paid" data-id="${esc(p.id)}" data-reopen="${d}">${p.paid ? '✓' : ''}</button><button class="nm" data-action="plan-edit" data-kind="${p.bill ? 'bill' : 'fixed'}" data-id="${esc(p.id)}">${esc(p.name)}<small>${p.bill ? 'каждый месяц' : 'только в этом месяце'}${st.t ? ` · <span class="st ${st.cls}">${st.t}</span>` : ''}</small></button><span class="num">${fmt(p.amount)}</span></div>`; }).join('')}</div>` : ''}
+    ${recs.length ? `<div class="section-l">Регулярные траты</div><div class="card" style="padding:4px 14px">${recs.map(r => `<div class="plan-row"><span class="dot" style="--c:var(--c-${r.cat})"></span><span class="nm">${esc(r.name)}</span><span class="num">${fmt(r.amount)}</span></div>`).join('')}</div>` : ''}
+    ${ents.length ? `<div class="section-l">Траты за день · ${fmt(sum(ents))}</div><div class="list" style="margin-bottom:12px">${ents.map(e => `<button class="item" data-action="edit" data-id="${esc(e.id)}" style="--c:var(--c-${e.cat})"><span class="dot"></span><span class="t"><div>${esc(e.note) || CAT[e.cat].name}</div></span><span class="num">${fmt(e.amount)}</span></button>`).join('')}</div>` : ''}
+    ${!pays.length && !recs.length && !ents.length ? '<p class="hint">В этот день ничего нет.</p>' : ''}
+    <button class="btn primary block" data-action="plan-add" data-kind="fixed" data-day="${d}">+ Ежемесячный платёж на ${d} число</button>
+    <button class="btn block" data-action="add-on-day" data-date="${date}">+ Трата за этот день</button>`);
 }
 
 function viewGoals() {
@@ -484,12 +556,12 @@ function rateFor(sym) {
 }
 function foreignList() { return ['$', '€', '₽'].filter(s => s !== S.settings.currency); }
 
-function entrySheet(id) {
+function entrySheet(id, presetDate) {
   const e = id ? S.entries.find(x => x.id === id) : null;
   if (id && !e) return;
   const notes = [...new Set(S.entries.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).map(x => x.note).filter(Boolean))].slice(0, 40);
   const cat = e ? e.cat : ui.lastCat;
-  const date = e ? e.date : (ui.month === monthKeyOf(todayStr()) ? todayStr() : `${ui.month}-01`);
+  const date = e ? e.date : presetDate || (ui.month === monthKeyOf(todayStr()) ? todayStr() : `${ui.month}-01`);
   const base = S.settings.currency;
   sheetState.cur = e?.oc || base;
   openSheet(`${sheetHead(e ? 'Изменить трату' : 'Новая трата')}
@@ -579,15 +651,22 @@ function templateSheet(id) {
 }
 
 /* --- план --- */
-function planSheet(kind, id) {
-  const m = getM(ui.month); const item = id ? (m[kind] || []).find(x => x.id === id) : null;
-  const title = kind === 'income' ? (item ? 'Доход' : 'Новый доход') : (item ? 'Платёж' : 'Обязательный платёж');
+function planSheet(kind, id, presetDay) {
+  const m = getM(ui.month);
+  const bill = kind === 'bill' ? S.bills.find(x => x.id === id) : null;
+  const item = bill ? { name: bill.name, amount: billAmount(bill, ui.month), day: bill.day } : id ? (m[kind] || []).find(x => x.id === id) : null;
+  const pay = kind !== 'income';
+  const title = kind === 'income' ? (item ? 'Доход' : 'Новый доход') : (item ? 'Обязательный платёж' : 'Новый обязательный платёж');
+  const day = item?.day || presetDay || Number(todayStr().slice(8));
   openSheet(`${sheetHead(title)}
     <div class="field"><label>Название</label><input class="input" id="pName" placeholder="${kind === 'income' ? 'Зарплата' : 'Ипотека'}" value="${esc(item?.name || '')}"></div>
-    <div class="field"><label>Сумма в месяц, ${esc(S.settings.currency)}</label><input class="input" id="pAmount" data-amount inputmode="decimal" placeholder="0" value="${item ? fmtNum(item.amount) : ''}" autocomplete="off"></div>
+    ${pay ? `<div class="two"><div class="field"><label>Сумма, ${esc(S.settings.currency)}</label><input class="input" id="pAmount" data-amount inputmode="decimal" placeholder="0" value="${item ? fmtNum(item.amount) : ''}" autocomplete="off"></div>
+      <div class="field"><label>Число оплаты</label><input class="input" id="pDay" type="number" inputmode="numeric" min="1" max="31" value="${day}"></div></div>
+      ${!item ? `<label class="check"><input type="checkbox" id="pRepeat" checked> Каждый месяц (с ${MONTHS_GEN[Number(ui.month.slice(5)) - 1]})</label>` : bill ? `<p class="hint">Ежемесячный платёж с ${monthName(bill.from, true)}. Новая сумма будет действовать с ${monthName(ui.month, true)}, прошлые месяцы не изменятся.</p>` : '<p class="hint">Разовый платёж только в этом месяце.</p>'}`
+    : `<div class="field"><label>Сумма в месяц, ${esc(S.settings.currency)}</label><input class="input" id="pAmount" data-amount inputmode="decimal" placeholder="0" value="${item ? fmtNum(item.amount) : ''}" autocomplete="off"></div>`}
     <input type="hidden" id="pKind" value="${kind}"><input type="hidden" id="pId" value="${id ? esc(id) : ''}">
     <button class="btn primary block" data-action="save-plan">Сохранить</button>
-    ${item ? '<button class="btn block danger" data-action="delete-plan">Удалить</button>' : ''}`);
+    ${item ? `<button class="btn block danger" data-action="delete-plan">${bill ? 'Больше не платить (с этого месяца)' : 'Удалить'}</button>` : ''}`);
   if (!item) $('#pName').focus();
 }
 
@@ -719,10 +798,10 @@ function applyRemote(row) {
     const d = row.data; if (!d || typeof d !== 'object') return false;
     d.u = row.u;
     if (row.kind === 'settings') { if (row.id !== 'main') return false; S.settings = normalize({ settings: d }).settings; S.settings.u = row.u; }
-    else if (row.kind === 'month') { d.income ||= []; d.fixed ||= []; d.reflection ||= {}; S.months[row.id] = d; }
+    else if (row.kind === 'month') { d.income ||= []; d.fixed ||= []; d.reflection ||= {}; d.paid ||= {}; S.months[row.id] = d; }
     else if (KINDS[row.kind]) {
       if (row.kind === 'entry' && !(d.date && CAT[d.cat] && isFinite(d.amount))) return false;
-      if (row.kind === 'goal') d.deposits = Array.isArray(d.deposits) ? d.deposits : [];
+      if (row.kind === 'goal') d.deposits = Array.isArray(d.deposits) ? d.deposits : []; if (row.kind === 'bill') d.amounts = Array.isArray(d.amounts) ? d.amounts : [];
       d.id = row.id; const a = S[KINDS[row.kind]]; const i = a.findIndex(x => x.id === row.id); if (i >= 0) a[i] = d; else a.push(d);
     } else return false;
     delete S.tomb[key];
@@ -888,7 +967,7 @@ function toast(msg, btnLabel, fn, ms = 2000) {
 /* ---------- события ---------- */
 document.addEventListener('click', async ev => {
   if (ev.target.closest('#lock') || ev.target.closest('#toast') || ev.target.closest('#dlg')) return;
-  const tabBtn = ev.target.closest('[data-tab]');
+  const tabBtn = ev.target.closest('.tabs [data-tab]');
   const el = ev.target.closest('[data-action]');
   if (!el && tabBtn) { ui.tab = tabBtn.dataset.tab; render(); window.scrollTo(0, 0); return; }
   if (!el) return;
@@ -903,6 +982,7 @@ document.addEventListener('click', async ev => {
     case 'edit': entrySheet(el.dataset.id); break;
     case 'close': closeSheet(); break;
     case 'go': ui.tab = el.dataset.tab; render(); window.scrollTo(0, 0); break;
+    case 'go-cal': ui.tab = 'plan'; ui.planMode = 'cal'; render(); window.scrollTo(0, 0); break;
     case 'filter': ui.filter = el.dataset.cat; render(); break;
     case 'filter-go': ui.filter = el.dataset.cat; ui.tab = 'entries'; render(); window.scrollTo(0, 0); break;
     case 'review-mode': ui.reviewMode = el.dataset.m; render(); break;
@@ -931,19 +1011,47 @@ document.addEventListener('click', async ev => {
       touch('template', t); save(); render(); templatesSheet(); break;
     }
     case 'tpl-del': removeItem('template', $('#tId').value); save(); render(); templatesSheet(); break;
-    case 'plan-add': planSheet(el.dataset.kind); break;
+    case 'plan-add': planSheet(el.dataset.kind, null, el.dataset.day ? Number(el.dataset.day) : null); break;
+    case 'plan-mode': ui.planMode = el.dataset.m; render(); break;
+    case 'cal-day': daySheet(Number(el.dataset.day)); break;
+    case 'add-on-day': entrySheet(null, el.dataset.date); break;
+    case 'bill-paid': {
+      const m = M(); const id = el.dataset.id;
+      if (m.paid[id]) delete m.paid[id]; else m.paid[id] = todayStr();
+      touch('month', m, ui.month); save(); render();
+      if (el.dataset.reopen) daySheet(Number(el.dataset.reopen));
+      if (m.paid[id]) toast('Отмечено как оплачено');
+      break;
+    }
     case 'plan-edit': planSheet(el.dataset.kind, el.dataset.id); break;
     case 'save-plan': {
       const name = $('#pName').value.trim(); const amount = parseAmount($('#pAmount').value);
       if (!name) { toast('Введите название'); return; }
       if (amount <= 0) { toast('Введите сумму'); return; }
-      const m = M(); const kind = $('#pKind').value; const id = $('#pId').value;
-      if (id) Object.assign(m[kind].find(x => x.id === id), { name, amount }); else m[kind].push({ id: uid(), name, amount });
-      touch('month', m, ui.month); save(); closeSheet(); render(); break;
+      const kind = $('#pKind').value; const id = $('#pId').value;
+      const day = $('#pDay') ? Math.min(31, Math.max(1, parseInt($('#pDay').value, 10) || 1)) : null;
+      if (kind === 'bill') {
+        const b = S.bills.find(x => x.id === id); b.name = name; b.day = day;
+        if (billAmount(b, ui.month) !== amount) b.amounts = b.amounts.filter(x => x.from < ui.month).concat({ from: ui.month, amount });
+        touch('bill', b);
+      } else if (kind === 'fixed' && !id && $('#pRepeat')?.checked) {
+        const b = { id: uid(), name, day, from: ui.month, to: null, amounts: [{ from: ui.month, amount }] }; S.bills.push(b); touch('bill', b);
+      } else {
+        const m = M();
+        if (id) Object.assign(m[kind].find(x => x.id === id), kind === 'fixed' ? { name, amount, day } : { name, amount });
+        else m[kind].push(kind === 'fixed' ? { id: uid(), name, amount, day } : { id: uid(), name, amount });
+        touch('month', m, ui.month);
+      }
+      save(); closeSheet(); render(); break;
     }
     case 'delete-plan': {
-      const m = M(); const kind = $('#pKind').value; const id = $('#pId').value;
-      m[kind] = m[kind].filter(x => x.id !== id); touch('month', m, ui.month); save(); closeSheet(); render(); break;
+      const kind = $('#pKind').value; const id = $('#pId').value;
+      if (kind === 'bill') {
+        const b = S.bills.find(x => x.id === id);
+        if (!await ask(`Убрать «${b.name}» из обязательных платежей с ${monthName(ui.month, true)}? Прошлые месяцы останутся как были.`)) break;
+        if (b.from >= ui.month) removeItem('bill', id); else { b.to = shiftMonth(ui.month, -1); touch('bill', b); }
+      } else { const m = M(); m[kind] = m[kind].filter(x => x.id !== id); touch('month', m, ui.month); }
+      save(); closeSheet(); render(); break;
     }
     case 'goal-pct': { const m = M(); m.goal = Math.round(calc(ui.month).income * Number(el.dataset.p) / 100); touch('month', m, ui.month); save(); render(); break; }
     case 'copy-plan': {
@@ -1023,9 +1131,9 @@ document.addEventListener('keydown', ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
-  if (t.id === 'goalInput') { const m = mutM(ui.month); m.goal = parseAmount(t.value); touch('month', m, ui.month); save(); render(); }
+  if (t.id === 'goalInput') { const m = mutM(ui.month); m.goal = parseAmount(t.value); touch('month', m, ui.month); save(); setTimeout(safeRender, 350); }
   if (t.id === 'curSel') { S.settings.currency = t.value; touch('settings', S.settings, 'main'); save(); render(); }
-  if (t.dataset?.limit) { S.settings.limits[t.dataset.limit] = parseAmount(t.value); touch('settings', S.settings, 'main'); save(); render(); }
+  if (t.dataset?.limit) { S.settings.limits[t.dataset.limit] = parseAmount(t.value); touch('settings', S.settings, 'main'); save(); setTimeout(safeRender, 350); }
 });
 let reflTimer;
 document.addEventListener('input', ev => {
@@ -1055,8 +1163,6 @@ function ask(msg) {
 /* ---------- ощущение нативного приложения ---------- */
 // запрет масштабирования (pinch и двойной тап)
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
-document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
 // клавиатура: поднимаем шторку над клавиатурой
 if (window.visualViewport) {
   const vv = window.visualViewport;
@@ -1073,14 +1179,13 @@ if (window.visualViewport) {
   const sh = $('#sheet'); let y0 = null, dy = 0, t0 = 0;
   sh.addEventListener('touchstart', e => {
     const top = sh.getBoundingClientRect().top;
-    if (e.touches.length !== 1 || (e.touches[0].clientY - top > 64 && sh.scrollTop > 0)) { y0 = null; return; }
-    if (e.touches[0].clientY - top > 64 && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { y0 = null; return; }
+    if (e.touches.length !== 1 || e.touches[0].clientY - top > 70 || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) { y0 = null; return; }
     y0 = e.touches[0].clientY; dy = 0; t0 = now();
   }, { passive: true });
   sh.addEventListener('touchmove', e => {
     if (y0 == null) return;
     dy = e.touches[0].clientY - y0;
-    if (dy > 0 && sh.scrollTop <= 0) { e.preventDefault(); sh.style.transition = 'none'; sh.style.transform = `translateY(${dy}px)`; $('#backdrop').style.opacity = String(Math.max(0, 1 - dy / 400)); }
+    if (dy > 8 && sh.scrollTop <= 0) { e.preventDefault(); sh.style.transition = 'none'; sh.style.transform = `translateY(${dy}px)`; $('#backdrop').style.opacity = String(Math.max(0, 1 - dy / 400)); }
   }, { passive: false });
   sh.addEventListener('touchend', () => {
     if (y0 == null) return;

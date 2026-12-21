@@ -16,8 +16,9 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.4;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html{overflow-x:hidden}
-body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overflow-x:hidden}
-input,textarea,select,[contenteditable]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+body{overflow-x:hidden}
+button,.tabs,.top,.label,.section-l,.cal,.sheet-h,.chip,.qchip,.cat-card,.big,.sub,.kv,.week,.legend,.empty,.lock,.dlg,.toast{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea,select{-webkit-user-select:auto;user-select:auto;touch-action:auto}
 img,svg{-webkit-user-drag:none}
 body{min-height:100vh;padding-top:calc(var(--safe-t) + 56px);padding-bottom:calc(var(--safe-b) + 84px);overscroll-behavior-y:none}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
@@ -267,3 +268,23 @@ button:not(:disabled){transition:transform .12s ease,opacity .12s,background-col
 .dlg-btns #dlgCancel{font-weight:400;color:var(--ink)}
 .dlg-btns button.danger{color:var(--bad)}
 .dlg-btns button:active{background:var(--line)}
+
+/* --- платежи и календарь --- */
+.plan-row.pay{gap:10px}
+.plan-row .nm small{display:block;font-size:12px;color:var(--muted);margin-top:1px;white-space:normal}
+.st.paid{color:var(--good);font-weight:600} .st.over{color:var(--bad);font-weight:600} .st.soon{color:var(--c-extra);font-weight:600}
+.paybox{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-size:14px;font-weight:700;color:#fff}
+.paybox.on{background:var(--good);border-color:var(--good)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal-h{font-size:11px;color:var(--muted);text-align:center;font-weight:600;padding-bottom:2px}
+.cal-d{min-height:52px;border-radius:10px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:5px 0 4px;font-size:14px}
+.cal-d b{font-weight:600}
+.cal-d.past b{color:var(--muted);font-weight:500}
+.cal-d.today{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.cal-d.today b{color:var(--accent)}
+.cal-dots{display:flex;gap:2px;margin-top:3px;min-height:6px;flex-wrap:wrap;justify-content:center;max-width:90%}
+.cal-dots i,.cal-legend i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.cal-dots i.paid,.cal-legend i.paid{background:var(--good)} .cal-dots i.over,.cal-legend i.over{background:var(--bad)} .cal-dots i.rec,.cal-legend i.rec{background:var(--muted)}
+.cal-d small{font-size:9.5px;color:var(--muted);margin-top:auto;line-height:1}
+.cal-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:12px;color:var(--muted)}
+.cal-legend span{display:inline-flex;align-items:center;gap:5px}
