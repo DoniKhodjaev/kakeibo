@@ -21,7 +21,7 @@
   <button class="icon-btn" data-action="prev-month" aria-label="Предыдущий месяц">‹</button>
   <div class="month-title" id="monthTitle"></div>
   <button class="icon-btn" data-action="next-month" aria-label="Следующий месяц">›</button>
-  <button class="icon-btn gear" data-action="settings" aria-label="Настройки">⚙︎</button>
+  <button class="icon-btn gear" data-action="settings" aria-label="Настройки">⚙︎<i class="sync-dot" id="syncDot"></i></button>
 </header>
 
 <main id="view"></main>
@@ -32,13 +32,27 @@
   <button data-tab="overview"><span class="ti">◐</span>Обзор</button>
   <button data-tab="entries"><span class="ti">☰</span>Записи</button>
   <button data-tab="plan"><span class="ti">◎</span>План</button>
+  <button data-tab="goals"><span class="ti">⛁</span>Копилки</button>
   <button data-tab="review"><span class="ti">✎</span>Итоги</button>
 </nav>
 
 <div class="sheet-backdrop" id="backdrop"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast"><span id="toastMsg"></span><button id="toastBtn" hidden></button></div>
 <input type="file" id="importFile" accept="application/json,.json" hidden>
+
+<div class="lock" id="lock" hidden>
+  <div class="lock-k">簿</div>
+  <div class="lock-t" id="lockTitle">Введите код</div>
+  <div class="pin-dots" id="pinDots"><i></i><i></i><i></i><i></i></div>
+  <div class="keypad" id="keypad">
+    <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+    <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+    <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+    <button data-k="cancel" class="kp-text" id="lockCancel">Отмена</button><button data-k="0">0</button><button data-k="back" class="kp-text">⌫</button>
+  </div>
+  <button class="lock-forgot" id="lockForgot">Забыли код?</button>
+</div>
 
 <script src="app.js"></script>
 </body>
