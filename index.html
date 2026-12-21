@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kakeibo</title>
+<meta name="description" content="Kakeibo — японский метод учёта личных финансов">
+<meta name="theme-color" content="#f6f1e7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b1a18" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Kakeibo">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <button class="icon-btn" data-action="prev-month" aria-label="Предыдущий месяц">‹</button>
+  <div class="month-title" id="monthTitle"></div>
+  <button class="icon-btn" data-action="next-month" aria-label="Следующий месяц">›</button>
+  <button class="icon-btn gear" data-action="settings" aria-label="Настройки">⚙︎</button>
+</header>
+
+<main id="view"></main>
+
+<button class="fab" data-action="add" aria-label="Добавить трату">+</button>
+
+<nav class="tabs">
+  <button data-tab="overview"><span class="ti">◐</span>Обзор</button>
+  <button data-tab="entries"><span class="ti">☰</span>Записи</button>
+  <button data-tab="plan"><span class="ti">◎</span>План</button>
+  <button data-tab="review"><span class="ti">✎</span>Итоги</button>
+</nav>
+
+<div class="sheet-backdrop" id="backdrop"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+<div class="toast" id="toast"></div>
+<input type="file" id="importFile" accept="application/json,.json" hidden>
+
+<script src="app.js"></script>
+</body>
+</html>
