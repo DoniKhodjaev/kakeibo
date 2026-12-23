@@ -47,7 +47,7 @@ function monthName(key, gen) { const [y, m] = key.split('-').map(Number); return
 function fmtNum(n) { const r = Math.round(n * 100) / 100; return r.toLocaleString('ru-RU', { maximumFractionDigits: 2 }); }
 function fmtC(n, sym) { const s = sym === 'сум' ? Math.round(Math.abs(n)).toLocaleString('ru-RU') : fmtNum(Math.abs(n)); const sign = n < 0 ? '−' : ''; return sym === 'сум' ? `${sign}${s} сум` : `${sign}${sym}${s}`; }
 function fmt(n) { return fmtC(n, S.settings.currency); }
-function short(n) { const a = Math.abs(n); if (a >= 1e9) return (n / 1e9).toFixed(1).replace('.0', '') + ' млрд'; if (a >= 1e6) return (n / 1e6).toFixed(1).replace('.0', '') + ' млн'; if (a >= 1e3) return Math.round(n / 1e3) + ' тыс'; return String(Math.round(n)); }
+function short(n) { const a = Math.abs(n); if (a >= 1e9) return (n / 1e9).toFixed(1).replace('.0', '').replace('.', ',') + ' млрд'; if (a >= 1e6) return (n / 1e6).toFixed(1).replace('.0', '').replace('.', ',') + ' млн'; if (a >= 1e3) return Math.round(n / 1e3) + ' тыс'; return String(Math.round(n)); }
 function parseAmount(s) { const v = parseFloat(String(s).replace(/[\s\u00a0\u202f]/g, '').replace(',', '.')); return isFinite(v) ? v : 0; }
 function roundBase(v) { return S.settings.currency === 'сум' ? Math.round(v) : Math.round(v * 100) / 100; }
 function codeOf(sym) { return (CURS.find(c => c.s === sym) || {}).code; }
@@ -216,52 +216,185 @@ function quickChips(inSheet) {
     ${inSheet ? '' : '<button class="qchip add" data-action="templates" aria-label="Настроить быстрые траты">⚙︎</button>'}</div>`;
 }
 
+const ICONS = {
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
+  receipt: '<path d="M5 2v20l2-1.3 2 1.3 2-1.3 2 1.3 2-1.3 2 1.3 2-1.3V2l-2 1.3L15 2l-2 1.3L11 2 9 3.3 7 2z"/><path d="M15.5 8h-7M15.5 12h-7M12 16H8.5"/>',
+  calendar: '<rect x="3" y="4.5" width="18" height="17" rx="3"/><path d="M16 2.5v4M8 2.5v4M3 10h18"/>',
+  target: '<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.5"/>',
+  chart: '<path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/>',
+  need: '<path d="m5 11 4-7M19 11l-4-7M2 11h20M3.5 11l1.6 7.4A2 2 0 0 0 7.1 20h9.8a2 2 0 0 0 2-1.6l1.6-7.4M9.5 15v2M14.5 15v2"/>',
+  want: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
+  culture: '<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>',
+  extra: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+  clock: '<rect x="3" y="4.5" width="18" height="17" rx="3"/><path d="M16 2.5v4M8 2.5v4M3 10h18M12 14v2.5l1.5 1"/>',
+  pie: '<path d="M21.2 15.9A10 10 0 1 1 8 2.8"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>',
+  trend: '<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  gear: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
+};
+const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+function ringSvg(pct, color, track, w = 9, r = 40) {
+  const C = 2 * Math.PI * r, len = Math.max(0, Math.min(1, pct)) * C;
+  return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="${r}" fill="none" stroke="${track}" stroke-width="${w}"/><circle cx="50" cy="50" r="${r}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${len} ${C}"/></svg>`;
+}
+function dotsAmount(n) {
+  const a = Math.abs(n), sign = n < 0 ? '-' : '';
+  const cur = S.settings.currency;
+  if (cur === 'сум') {
+    if (a >= 1e9) return `${sign}${(a / 1e9).toFixed(2).replace('.', ',')}<small>млрд</small>`;
+    if (a >= 1e7) return `${sign}${(a / 1e6).toFixed(1).replace('.', ',')}<small>млн</small>`;
+    return `${sign}${Math.round(a).toLocaleString('en-US').replace(/,/g, '<i class="sp"></i>')}<small>сум</small>`;
+  }
+  return `${sign}${cur}${Math.round(a).toLocaleString('en-US').replace(/,/g, '<i class="sp"></i>')}`;
+}
+function heroLine(c) {
+  if (!c.hasPlan) return 'Сначала план — потом траты.';
+  if (c.remaining < 0) return 'Пора притормозить.';
+  const L = S.settings.limits;
+  const hot = CATS.map(x => ({ x, p: L[x.id] ? c.by[x.id] / L[x.id] : 0 })).sort((a, b) => b.p - a.p)[0];
+  if (hot && hot.p >= .8) return `Полегче с ${{ need: 'необходимым', want: 'желаниями', culture: 'культурой', extra: 'непредвиденным' }[hot.x.id]}.`;
+  if (c.daysLeft) {
+    const norm = c.budget / c.dim, per = c.remaining / c.daysLeft;
+    if (per > norm * 1.1) return 'Ты идёшь с запасом.';
+    if (per < norm * .9) return 'Чуть экономнее, чем обычно.';
+  }
+  return 'Всё идёт по плану.';
+}
+function relDay(ds) {
+  const t = todayStr(); if (ds === t) return 'Сегодня';
+  const x = new Date(); x.setDate(x.getDate() - 1);
+  if (ds === `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`) return 'Вчера';
+  const [, m, d] = ds.split('-').map(Number); return `${d} ${MONTHS_SHORT[m - 1]}`;
+}
+function clockStr() { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+setInterval(() => { const c = document.getElementById('heroClock'); if (c) c.textContent = clockStr(); }, 15000);
+
 function viewOverview() {
   const c = calc(ui.month);
-  let html = installHint();
-  if (!c.hasPlan) {
-    const prevKey = shiftMonth(ui.month, -1);
-    html += `<div class="card notice"><h2>Начните с плана на месяц</h2>
-      <p>Kakeibo начинается с четырёх вопросов: сколько денег приходит, сколько уходит на обязательное, сколько хотите отложить и сколько остаётся на жизнь.</p>
-      <div class="row-actions"><button class="btn primary" data-action="go" data-tab="plan">Заполнить план</button>
-      ${sum(getM(prevKey).income) > 0 ? '<button class="btn" data-action="copy-plan">Взять из прошлого месяца</button>' : ''}</div></div>`;
-  }
-  const pct = c.budget > 0 ? Math.min(100, (c.spent / c.budget) * 100) : (c.spent > 0 ? 100 : 0);
-  html += `<div class="card">
-    <div class="label">${c.hasPlan ? 'Осталось на траты' : 'Потрачено за месяц'}</div>
-    <div class="big ${c.hasPlan && c.remaining < 0 ? 'neg' : ''}">${fmt(c.hasPlan ? c.remaining : c.spent)}</div>
-    ${c.hasPlan ? `<div class="sub">Потрачено <span class="num">${fmt(c.spent)}</span> из <span class="num">${fmt(c.budget)}</span></div>
-    <div class="bar"><i style="width:${pct}%;background:${c.remaining < 0 ? 'var(--bad)' : 'var(--ink)'}"></i></div>` : ''}
-    ${c.hasPlan && c.daysLeft ? `<div class="perday"><span class="sub">Можно тратить в день · ${c.daysLeft} ${plural(c.daysLeft, 'день', 'дня', 'дней')}</span><b class="num">${fmt(Math.max(0, c.remaining) / c.daysLeft)}</b></div>` : ''}
-    ${c.goal > 0 ? `<div class="perday"><span class="sub">Цель накоплений</span><span class="num">${fmt(c.goal)}</span></div>` : ''}
+  const t = todayStr(); const isCur = ui.month === monthKeyOf(t);
+  const [y, mo] = ui.month.split('-').map(Number);
+  const wd = WEEKDAYS[new Date().getDay()];
+  const todaySpent = sum(S.entries.filter(e => e.date === t));
+  const perDay = c.hasPlan && c.daysLeft ? Math.max(0, c.remaining) / c.daysLeft : 0;
+  let h1;
+  if (!c.hasPlan) h1 = 'Начните с плана месяца.';
+  else if (isCur) h1 = c.remaining < 0 ? `Перерасход <span class="amt">${fmt(-c.remaining)}</span>.` : `Можно тратить <span class="amt">${fmt(perDay)}</span> в день.`;
+  else h1 = `${MONTHS[mo - 1]}: осталось <span class="amt">${fmt(c.remaining)}</span>.`;
+  const hero = `<div class="hero">
+    <div class="when">${isCur ? `${wd[0].toUpperCase() + wd.slice(1)}, ${Number(t.slice(8))} ${MONTHS_GEN[mo - 1]} <span class="clock" id="heroClock">${clockStr()}</span>` : `${MONTHS[mo - 1]} ${y}`}</div>
+    <h1>${h1}</h1>
+    <div class="say">${heroLine(c)}</div>
+    ${isCur ? `<div class="meta">Сегодня потрачено <b>${fmt(todaySpent)}</b>${c.daysLeft ? ` · до конца месяца ${c.daysLeft} ${plural(c.daysLeft, 'день', 'дня', 'дней')}` : ''}</div>` : ''}
+    <form class="qadd" data-form="qadd" autocomplete="off"><input id="qaddInput" enterkeyhint="done" placeholder="Трата, например «кофе 35000»"><button type="submit">Добавить ${ico('arrow')}</button></form>
   </div>`;
-  if (ui.month === monthKeyOf(todayStr())) {
-    const td = Number(todayStr().slice(8));
-    const up = paymentsFor(ui.month).filter(p => !p.paid && p.day && p.day <= td + 7);
-    if (up.length) html += `<div class="card"><h2>Ближайшие платежи</h2>${up.map(p => { const st = payStatus(p, ui.month); return `<div class="plan-row pay"><button class="paybox" data-action="bill-paid" data-id="${esc(p.id)}" aria-label="Отметить оплату"></button><button class="nm" data-action="go-cal">${esc(p.name)}<small><span class="st ${st.cls}">${st.t}</span> · ${p.day} числа</small></button><span class="num">${fmt(p.amount)}</span></div>`; }).join('')}</div>`;
+
+  // safe to spend
+  const pctUsed = c.budget > 0 ? c.spent / c.budget : (c.spent > 0 ? 1 : 0);
+  const status = !c.hasPlan ? '' : c.remaining < 0 ? '<span class="pill bad">Перерасход</span>' : pctUsed > (isCur ? (c.dim - c.daysLeft + 1) / c.dim : 1) + .1 ? '<span class="pill warn">Быстрее плана</span>' : '<span class="pill ok">По плану</span>';
+  const safe = c.hasPlan ? `<div class="card dark indigo safe">
+    <div class="card-h"><h2>${ico('shield')} Свободно на траты</h2>${status}</div>
+    <div class="safe-row"><div><div class="dots">${dotsAmount(c.remaining)}</div><div class="until">до конца ${MONTHS_GEN[mo - 1]}</div></div>
+      <div class="ring">${ringSvg(pctUsed, '#fff', 'rgba(255,255,255,.16)', 8)}<div class="rc"><b>${Math.round(pctUsed * 100)}%</b><span>потрачено</span></div></div></div>
+    <div class="chips4"><div><span>Доход</span><b>${short(c.income)}</b></div><div><span>Обязат.</span><b>−${short(c.fixed)}</b></div><div><span>Копим</span><b>−${short(c.goal)}</b></div><div><span>Траты</span><b>−${short(c.spent)}</b></div></div>
+  </div>` : `<div class="card notice"><h2>${ico('shield')} План месяца</h2>
+      <p>Kakeibo начинается с четырёх вопросов: сколько приходит, сколько уходит на обязательное, сколько хотите отложить и сколько остаётся на жизнь.</p>
+      <div class="row-actions"><button class="btn primary" data-action="go" data-tab="plan">Заполнить план</button>
+      ${sum(getM(shiftMonth(ui.month, -1)).income) > 0 ? '<button class="btn" data-action="copy-plan">Взять из прошлого месяца</button>' : ''}</div></div>`;
+
+  // upcoming
+  let upcoming = '';
+  const pays = paymentsFor(ui.month);
+  if (pays.length) {
+    const td = isCur ? Number(t.slice(8)) : 0;
+    const open = pays.filter(p => !p.paid && p.day).sort((a, b) => a.day - b.day);
+    const shown = open.filter(p => !isCur || p.day >= td - 31).slice(0, 6);
+    const left = sum(open);
+    upcoming = `<div class="card"><div class="card-h"><div><h2>${ico('clock')} Ближайшие платежи</h2><div class="sub">${left ? `${fmt(left)} к оплате в ${MONTHS_SHORT[mo - 1].replace('мая', 'мае')}` : 'Всё оплачено 🎉'}</div></div><button class="link" data-action="go-cal">Календарь</button></div>
+      ${shown.map((p, i) => { const st = payStatus(p, ui.month); return `<div class="up-row ${i === 0 ? 'first' : ''}">
+        ${i === 0 ? `<span class="pill ${st.cls === 'over' ? 'bad' : 'dk'}">${st.t[0].toUpperCase() + st.t.slice(1)}</span>` : `<span class="d">${p.day} ${MONTHS_SHORT[mo - 1]}</span>`}
+        <button class="nm" data-action="plan-edit" data-kind="${p.bill ? 'bill' : 'fixed'}" data-id="${esc(p.id)}">${i === 0 ? `<small>Следующий</small>` : ''}${esc(p.name)}</button>
+        <span class="num">${fmt(p.amount)}</span>
+        <button class="paybox" data-action="bill-paid" data-id="${esc(p.id)}" aria-label="Отметить оплату"></button></div>`; }).join('')}
+    </div>`;
   }
-  if (S.templates.length) html += `<div class="section-l">Быстрые траты — один тап</div>${quickChips(false)}`;
-  html += `<div class="grid2">${CATS.map(cat => {
-    const L = +S.settings.limits[cat.id] || 0; const v = c.by[cat.id]; const p = L ? v / L * 100 : 0;
-    const cls = L ? (p >= 100 ? 'over' : p >= 80 ? 'warn' : '') : '';
-    return `<button class="cat-card ${cls}" style="--c:var(--c-${cat.id});text-align:left" data-action="filter-go" data-cat="${cat.id}">
-      <div class="n">${cat.name}</div><div class="a num">${fmt(v)}</div>
-      <div class="p">${L ? `${Math.round(p)}% лимита ${short(L)}` : `${c.spent > 0 ? Math.round((v / c.spent) * 100) : 0}% трат`}</div>
-      ${L ? `<div class="lim"><i style="width:${Math.min(100, p)}%"></i></div>` : ''}</button>`;
-  }).join('')}</div>`;
-  const ws = weeks(ui.month, c.entries);
-  const t = todayStr(); const today = monthKeyOf(t) === ui.month ? Number(t.slice(8)) : -1;
-  const mm = Number(ui.month.slice(5));
-  const dayBudget = c.hasPlan && c.budget > 0 ? c.budget / c.dim : 0;
-  html += `<div class="card"><h2>По неделям</h2>${ws.map((w, i) => {
-    const wb = dayBudget * (w.end - w.start + 1);
-    return `<div class="week ${today >= w.start && today <= w.end ? 'current' : ''}">
-      <div class="week-h"><b>Неделя ${i + 1}</b><span>${w.start}–${w.end} ${MONTHS_SHORT[mm - 1]}</span></div>
-      <div class="week-h" style="margin-top:2px"><span class="num" style="color:${wb && w.total > wb ? 'var(--bad)' : 'var(--ink)'}">${fmt(w.total)}</span>${wb ? `<span class="num">ориентир ${fmt(wb)}</span>` : ''}</div>
-      ${catBar(w.by, Math.max(w.total, wb))}</div>`;
-  }).join('')}</div>`;
-  return html;
+
+  // budgets donut
+  const L = S.settings.limits;
+  const base = c.hasPlan && c.budget > 0 ? Math.max(c.budget, c.spent) : c.spent || 1;
+  const R = 40, C = 2 * Math.PI * R, gap = 3.2; let off = 0;
+  const segs = CATS.map(cat => { const len = c.by[cat.id] / base * C; if (len <= 0.5) return ''; const L2 = Math.max(0.1, len - gap); const sOut = `<circle cx="50" cy="50" r="${R}" fill="none" stroke="var(--c-${cat.id})" stroke-width="10" stroke-linecap="round" stroke-dasharray="${L2} ${C}" stroke-dashoffset="${-off}"/>`; off += len; return sOut; }).join('');
+  const budgets = `<div class="card"><div class="card-h"><h2>${ico('pie')} Категории</h2>${c.hasPlan ? `<span class="pill">${fmt(Math.max(0, c.remaining))} осталось</span>` : ''}</div>
+    <div class="donut"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="${R}" fill="none" stroke="var(--line)" stroke-width="10"/>${segs}</svg>
+      <div class="dc"><b>${short(c.spent)}</b>${c.hasPlan ? `<span>из ${short(c.budget)}</span>` : '<span>потрачено</span>'}${c.daysLeft ? `<em>ещё ${c.daysLeft} ${plural(c.daysLeft, 'день', 'дня', 'дней')}</em>` : ''}</div></div>
+    ${CATS.map(cat => { const v = c.by[cat.id], lim = +L[cat.id] || 0, p = lim ? v / lim : (c.spent ? v / c.spent : 0); const cls = lim ? (p >= 1 ? 'over' : p >= .8 ? 'warn' : '') : '';
+      return `<button class="brow ${cls}" style="--c:var(--c-${cat.id})" data-action="filter-go" data-cat="${cat.id}"><span class="ic">${ico(cat.id)}</span><span class="n">${cat.name}</span><span class="v num">${short(v)}${lim ? ` <small>/ ${short(lim)}</small>` : ''}</span><span class="bar"><i style="width:${Math.min(100, p * 100)}%"></i></span></button>`; }).join('')}
+  </div>`;
+
+  // daily chart
+  const dim = c.dim, daily = Array(dim + 1).fill(0);
+  c.entries.forEach(e => { daily[Number(e.date.slice(8))] += e.amount; });
+  const norm = c.hasPlan && c.budget > 0 ? c.budget / dim : 0;
+  const maxV = Math.max(1, norm * 1.6, ...daily);
+  const W = 320, H = 130, bw = W / dim;
+  const tdN = isCur ? Number(t.slice(8)) : (monthDiff(monthKeyOf(t), ui.month) < 0 ? dim + 1 : 0);
+  let bars = '';
+  for (let d = 1; d <= dim; d++) { const h = daily[d] / maxV * (H - 26); const x = (d - 1) * bw + bw * .18; bars += `<rect x="${x.toFixed(1)}" y="${(H - 18 - h).toFixed(1)}" width="${(bw * .64).toFixed(1)}" height="${Math.max(h, d < tdN && daily[d] ? 2 : 0).toFixed(1)}" rx="2" fill="${d === tdN ? '#fff' : 'rgba(255,255,255,.42)'}"/>`; }
+  const ny = H - 18 - norm / maxV * (H - 26);
+  const maxDay = daily.indexOf(Math.max(...daily));
+  const chart = c.entries.length ? `<div class="card dark magenta chart"><div class="card-h"><h2>${ico('trend')} Траты по дням</h2>${norm ? `<span class="pill" style="background:rgba(255,255,255,.14);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.3)">норма ${short(norm)}/день</span>` : ''}</div>
+    <svg viewBox="0 0 ${W} ${H}">${norm ? `<line x1="0" x2="${W}" y1="${ny.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="rgba(255,255,255,.7)" stroke-dasharray="3 4"/>` : ''}${bars}
+      <text x="0" y="${H - 3}">1</text><text x="${W / 2}" y="${H - 3}" text-anchor="middle">${Math.round(dim / 2)}</text><text x="${W}" y="${H - 3}" text-anchor="end">${dim}</text></svg>
+    ${maxDay ? `<span class="tip">Больше всего: ${maxDay} ${MONTHS_SHORT[mo - 1]} — ${fmt(daily[maxDay])}</span>` : ''}</div>` : '';
+
+  // goals
+  const goals = `<div class="card dark violet"><div class="card-h"><h2>${ico('target')} Копилки</h2><span class="sub">${S.goals.length ? `${short(S.goals.reduce((a, g) => a + goalSaved(g), 0))} накоплено` : ''}</span></div>
+    <div class="gtiles">${S.goals.map(g => { const sv = goalSaved(g), p = g.target ? sv / g.target : 0; return `<button class="gtile" data-action="deposit" data-id="${esc(g.id)}" data-sign="1">
+      <div class="ring">${ringSvg(p, '#ffd76a', 'rgba(255,255,255,.18)', 10)}<div class="rc"><b>${Math.round(p * 100)}%</b></div></div>
+      <div class="gn">${esc(g.name)}</div><div class="gs">${short(sv)} из ${short(g.target)}</div><div class="ga">Пополнить ${ico('arrow')}</div></button>`; }).join('')}
+      <button class="gtile new" data-action="goal-add">${ico('plus')}<br>Новая копилка</button></div></div>`;
+
+  // latest
+  const recent = S.entries.slice().sort((a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0)).slice(0, 4);
+  const latest = recent.length ? `<div class="card dark teal"><div class="card-h"><h2>${ico('list')} Последние</h2><button class="btn-ghost" data-action="go" data-tab="entries">Все</button></div>
+    ${recent.map(e => `<button class="lrow" data-action="edit" data-id="${esc(e.id)}" style="--c:var(--c-${e.cat})"><span class="ic">${ico(e.cat)}</span><span class="t"><b>${esc(e.note) || CAT[e.cat].name}</b><small>${CAT[e.cat].name}</small></span><span class="r"><b class="num">${fmt(e.amount)}</b><small>${relDay(e.date)}</small></span></button>`).join('')}</div>` : '';
+
+  const quick = S.templates.length ? `<div class="section-l">Быстрые траты — один тап</div>${quickChips(false)}` : '';
+  const o = (n, h) => h ? `<div class="ob" style="order:${n}">${h}</div>` : '';
+  return installHint() + `<div class="ov">
+    <div class="col">${o(1, hero)}${o(4, quick)}${o(6, chart)}${o(7, goals)}</div>
+    <div class="col">${o(2, safe)}${o(5, budgets)}</div>
+    <div class="col">${o(3, upcoming)}${o(8, latest)}</div></div>`;
 }
+
+/* --- быстрая запись текстом: «кофе 35000», «такси 25к» --- */
+const KEYWORDS = { need: /продукт|корзинк|макро|хавас|такси|метро|автобус|бензин|заправ|аптек|лекарств|коммунал|свет|газ|вода|интернет|связь|хлеб|рынок|базар/i, want: /кафе|кофе|ресторан|бар|одежд|обув|кино|игр|подписк|доставк|пицц|бургер|сладк|косметик/i, culture: /книг|курс|музе|театр|концерт|выставк|обучен|урок|школ/i, extra: /подар|ремонт|штраф|врач|больниц|сломал|поломк/i };
+function parseQuick(str) {
+  const m = str.match(/(\d[\d\s.,]*\d|\d)\s*(к|k|тыс\.?|т\.?|млн)?(?=\s|$)/i);
+  if (!m) return null;
+  let v = parseAmount(m[1]); const u = (m[2] || '').toLowerCase();
+  if (/^(к|k|т|тыс)/.test(u)) v *= 1000; if (u === 'млн') v *= 1e6;
+  const note = (str.slice(0, m.index) + ' ' + str.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
+  let cat = null;
+  if (note) { const prev = S.entries.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).find(e => (e.note || '').toLowerCase() === note.toLowerCase()); if (prev) cat = prev.cat; }
+  if (!cat && note) for (const [k, re] of Object.entries(KEYWORDS)) if (re.test(note)) { cat = k; break; }
+  return { amount: roundBase(v), note: note ? note[0].toUpperCase() + note.slice(1) : '', cat: cat || ui.lastCat };
+}
+document.addEventListener('submit', ev => {
+  if (ev.target.dataset.form !== 'qadd') return;
+  ev.preventDefault();
+  const inp = $('#qaddInput'); const r = parseQuick(inp.value);
+  if (!r || !(r.amount > 0)) { toast('Напишите сумму, например «такси 25000»'); return; }
+  const e = { id: uid(), date: todayStr(), cat: r.cat, amount: r.amount, note: r.note, ts: now() };
+  S.entries.push(e); touch('entry', e); save(); inp.value = ''; inp.blur();
+  ui.month = monthKeyOf(e.date); render();
+  const lm = limitMsg(e.cat, ui.month, e.amount);
+  toast(lm || `${e.note || CAT[e.cat].name} · ${fmt(e.amount)} · ${CAT[e.cat].name}`, 'Изменить', () => entrySheet(e.id), 4500);
+});
 
 function viewEntries() {
   const c = calc(ui.month);
@@ -279,7 +412,7 @@ function viewEntries() {
     html += `<div class="day"><div class="day-h"><span>${dateLabel(d)}</span><span class="num">${fmt(sum(items))}</span></div><div class="list">
       ${items.map(e => {
         const subs = [e.note ? CAT[e.cat].name : '', e.rec ? '↻ регулярная' : '', e.oc ? `${fmtC(e.oa, e.oc)} по ${fmtNum(e.rate)}` : ''].filter(Boolean).join(' · ');
-        return `<button class="item" data-action="edit" data-id="${esc(e.id)}" style="--c:var(--c-${e.cat})"><span class="dot"></span>
+        return `<button class="item" data-action="edit" data-id="${esc(e.id)}" style="--c:var(--c-${e.cat})"><span class="ic">${ico(e.cat)}</span>
         <span class="t"><div>${esc(e.note) || CAT[e.cat].name}</div>${subs ? `<small>${esc(subs)}</small>` : ''}</span>
         <span class="num">${fmt(e.amount)}</span></button>`;
       }).join('')}
@@ -290,7 +423,7 @@ function viewEntries() {
 
 function payRows(key) {
   return paymentsFor(key).map(p => { const st = payStatus(p, key); return `<div class="plan-row pay">
-    <button class="paybox ${p.paid ? 'on' : ''}" data-action="bill-paid" data-id="${esc(p.id)}" aria-label="Отметить оплату">${p.paid ? '✓' : ''}</button>
+    <button class="paybox ${p.paid ? 'on' : ''}" data-action="bill-paid" data-id="${esc(p.id)}" aria-label="Отметить оплату">${p.paid ? ico('check') : ''}</button>
     <button class="nm" data-action="plan-edit" data-kind="${p.bill ? 'bill' : 'fixed'}" data-id="${esc(p.id)}">${esc(p.name)}<small>${p.day ? `${p.day} числа` : 'без даты'}${p.bill ? ' · каждый месяц' : ''}${st.t ? ` · <span class="st ${st.cls}">${st.t}</span>` : ''}</small></button>
     <span class="num">${fmt(p.amount)}</span></div>`; }).join('');
 }
@@ -366,7 +499,7 @@ function daySheet(d) {
   const recs = S.recurring.filter(r => r.from && r.from <= key && Math.min(r.day || 1, daysIn(key)) === d);
   const ents = S.entries.filter(e => e.date === date);
   openSheet(`${sheetHead(dateLabel(date))}
-    ${pays.length ? `<div class="section-l">Платежи</div><div class="card" style="padding:4px 14px">${pays.map(p => { const st = payStatus(p, key); return `<div class="plan-row pay"><button class="paybox ${p.paid ? 'on' : ''}" data-action="bill-paid" data-id="${esc(p.id)}" data-reopen="${d}">${p.paid ? '✓' : ''}</button><button class="nm" data-action="plan-edit" data-kind="${p.bill ? 'bill' : 'fixed'}" data-id="${esc(p.id)}">${esc(p.name)}<small>${p.bill ? 'каждый месяц' : 'только в этом месяце'}${st.t ? ` · <span class="st ${st.cls}">${st.t}</span>` : ''}</small></button><span class="num">${fmt(p.amount)}</span></div>`; }).join('')}</div>` : ''}
+    ${pays.length ? `<div class="section-l">Платежи</div><div class="card" style="padding:4px 14px">${pays.map(p => { const st = payStatus(p, key); return `<div class="plan-row pay"><button class="paybox ${p.paid ? 'on' : ''}" data-action="bill-paid" data-id="${esc(p.id)}" data-reopen="${d}">${p.paid ? ico('check') : ''}</button><button class="nm" data-action="plan-edit" data-kind="${p.bill ? 'bill' : 'fixed'}" data-id="${esc(p.id)}">${esc(p.name)}<small>${p.bill ? 'каждый месяц' : 'только в этом месяце'}${st.t ? ` · <span class="st ${st.cls}">${st.t}</span>` : ''}</small></button><span class="num">${fmt(p.amount)}</span></div>`; }).join('')}</div>` : ''}
     ${recs.length ? `<div class="section-l">Регулярные траты</div><div class="card" style="padding:4px 14px">${recs.map(r => `<div class="plan-row"><span class="dot" style="--c:var(--c-${r.cat})"></span><span class="nm">${esc(r.name)}</span><span class="num">${fmt(r.amount)}</span></div>`).join('')}</div>` : ''}
     ${ents.length ? `<div class="section-l">Траты за день · ${fmt(sum(ents))}</div><div class="list" style="margin-bottom:12px">${ents.map(e => `<button class="item" data-action="edit" data-id="${esc(e.id)}" style="--c:var(--c-${e.cat})"><span class="dot"></span><span class="t"><div>${esc(e.note) || CAT[e.cat].name}</div></span><span class="num">${fmt(e.amount)}</span></button>`).join('')}</div>` : ''}
     ${!pays.length && !recs.length && !ents.length ? '<p class="hint">В этот день ничего нет.</p>' : ''}
@@ -385,7 +518,7 @@ function viewGoals() {
       <div class="big" style="font-size:30px">${fmt(putThisMonth)}</div><div class="sub">из плана накоплений ${fmt(c.goal)}</div>
       <div class="bar"><i style="width:${p}%;background:var(--good)"></i></div></div>`;
   }
-  if (!S.goals.length) html += `<div class="empty"><div class="k">⛁</div><p>Копилки помогают копить на конкретную цель:<br>квартира, отпуск, подушка безопасности.</p></div>`;
+  if (!S.goals.length) html += `<div class="empty"><div class="k">${ico('target')}</div><p>Копилки помогают копить на конкретную цель:<br>квартира, отпуск, подушка безопасности.</p></div>`;
   for (const g of S.goals) {
     const saved = goalSaved(g); const p = g.target > 0 ? saved / g.target * 100 : 0; const left = Math.max(0, g.target - saved);
     const real = g.deposits.filter(d => !d.init);
@@ -399,7 +532,7 @@ function viewGoals() {
     }
     if (left > 0 && avg > 0) { const mNeed = Math.ceil(left / avg); lines.push(`При текущем темпе (${fmt(avg)} в месяц) — к <b>${monthName(shiftMonth(cur, mNeed)).toLowerCase()}</b>`); }
     if (left <= 0 && g.target > 0) lines = ['Цель достигнута 🎉'];
-    html += `<div class="card goal ${left <= 0 && g.target > 0 ? 'done' : ''}">
+    html += `<div class="card dark violet goal ${left <= 0 && g.target > 0 ? 'done' : ''}">
       <div class="goal-h"><h2>${esc(g.name)}</h2><span class="pct">${Math.round(p)}%</span></div>
       <div class="bar"><i style="width:${Math.max(0, Math.min(100, p))}%"></i></div>
       <div class="goal-h" style="margin-bottom:6px"><b class="num">${fmt(saved)}</b><span class="sub num">из ${fmt(g.target)}</span></div>
@@ -448,10 +581,18 @@ function viewMonthReview() {
     ${c.goal > 0 ? `<div class="kv"><span>Цель</span><span class="num">${fmt(c.goal)}</span></div>` : ''}
     ${verdict ? `<p class="verdict">${verdict}</p>` : '<p class="hint" style="margin:8px 0 0">Заполните план месяца, чтобы видеть результат накоплений.</p>'}
   </div>
+  ${weeksCard(c)}
   <div class="card"><h2>Размышления</h2>
     <p class="hint">В конце месяца ответьте себе честно — это главная часть Kakeibo.</p>
     ${QUESTIONS.map(([k, q]) => `<div class="field"><div class="q">${q}</div><textarea class="input" data-refl="${k}" placeholder="Пара предложений…">${esc(m.reflection?.[k] || '')}</textarea></div>`).join('')}
   </div>`;
+}
+function weeksCard(c) {
+  const ws = weeks(ui.month, c.entries); const t = todayStr(); const today = monthKeyOf(t) === ui.month ? Number(t.slice(8)) : -1;
+  const mm = Number(ui.month.slice(5)); const dayBudget = c.hasPlan && c.budget > 0 ? c.budget / c.dim : 0;
+  return `<div class="card"><h2>${ico('calendar')} По неделям</h2>${ws.map((w, i) => { const wb = dayBudget * (w.end - w.start + 1);
+    return `<div class="week ${today >= w.start && today <= w.end ? 'current' : ''}"><div class="week-h"><b>Неделя ${i + 1}</b><span>${w.start}–${w.end} ${MONTHS_SHORT[mm - 1]}</span></div>
+      <div class="week-h" style="margin-top:2px"><span class="num" style="color:${wb && w.total > wb ? 'var(--bad)' : 'var(--ink)'}">${fmt(w.total)}</span>${wb ? `<span class="num">ориентир ${fmt(wb)}</span>` : ''}</div>${catBar(w.by, Math.max(w.total, wb))}</div>`; }).join('')}</div>`;
 }
 function viewYear() {
   const y = ui.month.slice(0, 4); const cur = monthKeyOf(todayStr());
@@ -518,7 +659,7 @@ function openSheet(html) {
 function closeSheet() { $('#backdrop').classList.remove('open'); $('#sheet').classList.remove('open'); document.body.classList.remove('sheet-open'); document.activeElement?.blur?.(); }
 function sheetHead(title) { return `<div class="sheet-h"><h3>${title}</h3><button class="icon-btn" data-action="close" aria-label="Закрыть">✕</button></div>`; }
 function catPicker(sel) {
-  return `<div class="catpick">${CATS.map(c => `<button data-action="pick-cat" data-cat="${c.id}" class="${c.id === sel ? 'on' : ''}" style="--c:var(--c-${c.id})"><b><span class="dot"></span>${c.name}</b><small>${c.hint}</small></button>`).join('')}</div><input type="hidden" id="fCat" value="${sel}">`;
+  return `<div class="catpick">${CATS.map(c => `<button data-action="pick-cat" data-cat="${c.id}" class="${c.id === sel ? 'on' : ''}" style="--c:var(--c-${c.id})"><b style="color:var(--c)">${ico(c.id)}<span style="color:var(--ink)">${c.name}</span></b><small>${c.hint}</small></button>`).join('')}</div><input type="hidden" id="fCat" value="${sel}">`;
 }
 function bindAmountFormat(el) {
   if (el.dataset.bound) return; el.dataset.bound = '1';
